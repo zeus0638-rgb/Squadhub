@@ -8685,6 +8685,8 @@ function teamSectionHtml(tab){
     </div>
 
     <div class="small" style="color:var(--ink-soft); text-align:center; margin-top:6px;">More notification options are coming soon.</div>`;
+  } else if(tab==='bin'){
+    tabHtml = binSectionHtml();
   } else if(tab==='backup'){
     tabHtml = `
     <div class="section-title" style="margin-top:0;">Export</div>
@@ -8732,6 +8734,7 @@ const TEAM_SECTIONS = [
   {id:'configure', label:'Awards & qualifications library', icon:'<circle cx="12" cy="9" r="5"/><path d="M9 13.5L7.5 21l4.5-2.5 4.5 2.5L15 13.5"/>'},
   {id:'seasons', label:'Seasons', icon:'<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>'},
   {id:'notifications', label:'Notifications', icon:'<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15L6 16z"/><path d="M10 20.5a2.2 2.2 0 004 0"/>'},
+  {id:'bin', label:'Recycle bin', icon:'<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/>'},
   {id:'backup', label:'Backup', icon:'<path d="M7 18a4 4 0 01-.6-7.9 5.5 5.5 0 0110.6-1A4.5 4.5 0 0117.5 18H7z"/><path d="M12 11v6m0 0l-2.4-2.4M12 17l2.4-2.4"/>'}
 ];
 function toggleTeamSection(id){
@@ -11076,7 +11079,7 @@ function openDeletePlayerConfirm(playerId){
   const body = `
     <h3>Remove this player?</h3>
     <button class="icon-x" data-close-modal>&times;</button>
-    <div class="card" style="margin-bottom:16px;"><div class="small" style="color:var(--ink-soft);">${esc(p.name)} will be removed from the squad pool. This cannot be undone.</div></div>
+    <div class="card" style="margin-bottom:16px;"><div class="small" style="color:var(--ink-soft);">${esc(p.name)} will be removed from the squad pool. You can restore them from Settings, Recycle bin.</div></div>
     <button class="btn danger" data-confirm-delete-player="${playerId}" style="width:100%; margin-bottom:10px;">Remove player</button>
     <button class="btn ghost" data-close-modal>Cancel</button>
   `;
@@ -11084,6 +11087,7 @@ function openDeletePlayerConfirm(playerId){
   attachModalHandlers();
   const confirmBtn = document.querySelector('[data-confirm-delete-player]');
   if(confirmBtn) confirmBtn.onclick = ()=>{
+    { const pl = DATA.players.find(x=>x.id===playerId); if(pl) binAdd('player', pl); }
     DATA.players = DATA.players.filter(x=>x.id!==playerId);
     saveData();
     closeModal();
@@ -12274,7 +12278,7 @@ function openRemoveCoachConfirm(coachId){
   const body = `
     <h3>Remove this coach?</h3>
     <button class="icon-x" data-close-modal>&times;</button>
-    <div class="card" style="margin-bottom:16px;"><div class="small" style="color:var(--ink-soft);">${esc(c.name||'This coach')} will be removed, including their qualification records. This cannot be undone.</div></div>
+    <div class="card" style="margin-bottom:16px;"><div class="small" style="color:var(--ink-soft);">${esc(c.name||'This coach')} will be removed, including their qualification records. You can restore them from Settings, Recycle bin.</div></div>
     <button class="btn danger" data-confirm-remove-coach="${coachId}" style="width:100%; margin-bottom:10px;">Remove coach</button>
     <button class="btn ghost" data-close-modal>Cancel</button>
   `;
@@ -12282,6 +12286,7 @@ function openRemoveCoachConfirm(coachId){
   attachModalHandlers();
   const confirmBtn = document.querySelector('[data-confirm-remove-coach]');
   if(confirmBtn) confirmBtn.onclick = ()=>{
+    { const co = DATA.coaches.find(x=>x.id===coachId); if(co) binAdd('coach', co, {fixtureIds: DATA.fixtures.filter(f=>(f.coachIds||[]).includes(coachId)).map(f=>f.id)}); }
     DATA.coaches = DATA.coaches.filter(x=>x.id!==coachId);
     DATA.fixtures.forEach(f=>{ if(f.coachIds) f.coachIds = f.coachIds.filter(id=>id!==coachId); });
     saveData();
@@ -12386,13 +12391,62 @@ function openResultQuickActionsModal(fixtureId){
   };
   document.querySelector('[data-rq-delete]').onclick = ()=> openDeleteFixtureConfirm(fixtureId, ()=> openResultQuickActionsModal(fixtureId));
 }
+// ---- Recycle bin: deleted fixtures, players and coaches wait here (90 days) and can be restored with all their data ----
+const BIN_DAYS = 90;
+function binList(){
+  if(!Array.isArray(DATA.recycleBin)) DATA.recycleBin = [];
+  const keep = DATA.recycleBin.filter(x=> x && x.item && Date.now() - x.at < BIN_DAYS*86400000);
+  if(keep.length !== DATA.recycleBin.length) DATA.recycleBin = keep;
+  return DATA.recycleBin;
+}
+function binAdd(type, item, extra){
+  const b = binList();
+  b.unshift({id:'bin_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), type, at:Date.now(), item:JSON.parse(JSON.stringify(item)), extra:extra||null});
+  if(b.length > 80) b.length = 80;
+}
+function binLabel(r){
+  const it = r.item || {};
+  if(r.type==='fixture'){
+    const sc = (it.status==='finished' && it.finalScore) ? ` · ${it.finalScore.us}-${it.finalScore.them}` : '';
+    return {title:`vs ${it.opponent||'TBC'}${sc}`, sub:`${it.status==='finished' ? 'Match' : 'Fixture'} · ${it.dateTime ? shortDateWithYear(it.dateTime) : 'No date'}`};
+  }
+  if(r.type==='player') return {title:it.name||'Player', sub:'Player'};
+  return {title:it.name||'Coach', sub:'Coach'};
+}
+function binRestore(binId){
+  const b = binList(), i = b.findIndex(x=>x.id===binId); if(i<0) return;
+  const r = b[i], it = JSON.parse(JSON.stringify(r.item));
+  if(r.type==='fixture'){
+    if(DATA.fixtures.some(x=>x.id===it.id)) { b.splice(i,1); return; }
+    delete it.liveLock;
+    DATA.fixtures.push(it);
+    if(it.status==='finished') followPublish(it, true);          // back on the parents' page too, silently
+  } else if(r.type==='player'){
+    if(!DATA.players.some(x=>x.id===it.id)) DATA.players.push(it);
+  } else if(r.type==='coach'){
+    if(!DATA.coaches.some(x=>x.id===it.id)) DATA.coaches.push(it);
+    ((r.extra && r.extra.fixtureIds) || []).forEach(fid=>{ const f = DATA.fixtures.find(x=>x.id===fid); if(f){ f.coachIds = f.coachIds || []; if(!f.coachIds.includes(it.id)) f.coachIds.push(it.id); } });
+  }
+  b.splice(i,1);
+}
+function binSectionHtml(){
+  const b = binList();
+  if(!b.length) return `<div class="small" style="color:var(--ink-soft);">Nothing here. Fixtures, matches, players and coaches you delete are kept here for ${BIN_DAYS} days so they can be restored with all their data.</div>`;
+  return `<div class="small" style="color:var(--ink-soft); margin-bottom:12px;">Deleted items are kept for ${BIN_DAYS} days. Restore puts one back exactly as it was.</div>` + b.map(r=>{
+    const l = binLabel(r), d = new Date(r.at).toLocaleDateString(undefined,{day:'numeric', month:'short'});
+    return `<div class="card" style="margin-bottom:10px; display:flex; align-items:center; gap:12px;">
+      <div style="flex:1; min-width:0;"><div style="font-weight:700;">${esc(l.title)}</div><div class="small" style="color:var(--ink-soft);">${esc(l.sub)} · deleted ${esc(d)}</div></div>
+      <button type="button" class="btn amber" data-bin-restore="${r.id}" style="width:auto; margin:0; padding:9px 16px;">Restore</button>
+    </div>`;
+  }).join('');
+}
 function openDeleteFixtureConfirm(fixtureId, backFn){
   const fx = DATA.fixtures.find(x=>x.id===fixtureId);
   if(!fx) return;
   const isFinished = fx.status==='finished';
   const msg = isFinished
-    ? 'This removes the match permanently, along with its events and stats from the season totals.'
-    : 'This cannot be undone.';
+    ? 'This removes the match and its events and stats from the season totals. You can restore it from Settings, Recycle bin.'
+    : 'You can restore it from Settings, Recycle bin.';
   const body = `
     <h3>Delete this ${isFinished?'match':'fixture'}?</h3>
     <button class="icon-x" data-close-modal>&times;</button>
@@ -12409,6 +12463,7 @@ function openDeleteFixtureConfirm(fixtureId, backFn){
     const fx2 = DATA.fixtures.find(x=>x.id===fixtureId);
     const wasFinished = fx2 && fx2.status==='finished';
     if(fx2) notifyFixtureDeleted(fx2);
+    if(fx2) binAdd('fixture', fx2);
     followRemove(fixtureId);      // also takes it off the parents' page, silently
     DATA.fixtures = DATA.fixtures.filter(x=>x.id!==fixtureId);
     saveData();
@@ -13643,17 +13698,7 @@ function openDynamicAwardsModal(fixtureId, isEndOfMatch){
     if(laterBtn) laterBtn.onclick = ()=>{
       closeModal();
       commitMatchFinished(fixtureId);
-      // Land on the results list itself (not the detail screen) with the new result
-      // pulsing, so it's easy to spot - same highlight treatment a newly added
-      // fixture gets elsewhere in the app.
-      homeTab = 'results';
-      highlightFixtureId = fixtureId;
-      go('home', null, {});
-      setTimeout(()=>{
-        const card = document.querySelector(`[data-open-result="${fixtureId}"]`);
-        if(card) card.scrollIntoView({behavior:'smooth', block:'center'});
-      }, 50);
-      setTimeout(()=>{ highlightFixtureId = null; render(); }, 2600);
+      go('results','resultDetail',{id:fixtureId});      // straight to the record of the match that just ended
     };
     const cancelBtn = document.querySelector('[data-dynamic-awards-cancel]');
     if(cancelBtn) cancelBtn.onclick = ()=>{
@@ -15546,6 +15591,9 @@ function attachHandlers(){
   });
 
   // backup / restore
+  document.querySelectorAll('[data-bin-restore]').forEach(btn=> btn.addEventListener('click', ()=>{
+    binRestore(btn.dataset.binRestore); saveData(); showSavedToast(); render();
+  }));
   const exportBtn = document.querySelector('[data-export-data]');
   if(exportBtn) exportBtn.addEventListener('click', exportData);
   const importInput = document.getElementById('import-file-input');
