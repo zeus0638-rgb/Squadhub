@@ -233,14 +233,17 @@
     bottom:calc(var(--tabbar-h, 64px) + 12px);
     left:50%;
     transform:translateX(170px);
-    width:52px;
+    min-width:52px;
     height:52px;
-    border-radius:50%;
+    padding:0 20px 0 16px;
+    border-radius:26px;
     background:var(--amber);
     color:#fff;
     border:none;
-    font-size:28px;
-    line-height:52px;
+    font-size:16px;
+    font-weight:700;
+    font-family:'Inter',sans-serif;
+    display:flex; align-items:center; justify-content:center; gap:6px;
     text-align:center;
     box-shadow:0 4px 14px rgba(0,0,0,.35);
     cursor:pointer;
@@ -5092,7 +5095,7 @@ function openEventsPopup(fixtureId, editable){
   const body = `
     <h3>Events</h3>
     <button class="icon-x" data-close-modal>&times;</button>
-    <div class="small" style="color:var(--ink-soft); margin:-6px 0 12px;">${editable ? 'Tap the pencil to change a goal or card, or the × to delete an event.' : 'The match timeline.'}</div>
+    <div class="small" style="color:var(--ink-soft); margin:-6px 0 12px;">${editable ? 'Tap Edit to change a goal or card, or the × to delete an event.' : 'The match timeline.'}</div>
     <div class="events-popup-list" style="max-height:58vh; overflow-y:auto;">
       ${groups.map((g,i)=>`
       <div style="border:1.5px solid var(--accent); border-radius:10px; padding:10px; margin-bottom:${i===groups.length-1?'0':'10px'};">
@@ -5539,9 +5542,9 @@ function renderTabBar(){
   const hasPendingMatchToday = todaysFixtures().some(f=>f.status!=='finished');
   const showSubTabs = !!subTabsHtml;
   return `${navMenuHtml()}<div class="tabbar ball-bar${showSubTabs?' has-subtabs':''}">${subTabsHtml}<div class="ballrow"><button type="button" class="ballbtn ${navMenuOpen?'open':''}" data-ball aria-label="Menu">${hasPendingMatchToday ? BALL_SVG.replace('class="ball-svg"','class="ball-svg icon-vibrate"') : BALL_SVG}</button></div></div>
-    ${(!VIEW.screen && (VIEW.tab==='fixtures' || (VIEW.tab==='home' && homeTab==='fixtures'))) ? '<button class="fab" data-new-fixture>+</button>' : ''}
-    ${(!VIEW.screen && VIEW.tab==='players') ? '<button class="fab" data-new-player>+</button>' : ''}
-    ${(!VIEW.screen && VIEW.tab==='coaches' && DATA.coaches.length<10) ? '<button class="fab" data-add-coach>+</button>' : ''}
+    ${(!VIEW.screen && (VIEW.tab==='fixtures' || (VIEW.tab==='home' && homeTab==='fixtures'))) ? '<button class="fab" data-new-fixture><span style="font-size:28px; line-height:1; margin-top:-3px;">+</span>Add</button>' : ''}
+    ${(!VIEW.screen && VIEW.tab==='players') ? '<button class="fab" data-new-player><span style="font-size:28px; line-height:1; margin-top:-3px;">+</span>Add</button>' : ''}
+    ${(!VIEW.screen && VIEW.tab==='coaches' && DATA.coaches.length<10) ? '<button class="fab" data-add-coach><span style="font-size:28px; line-height:1; margin-top:-3px;">+</span>Add</button>' : ''}
   `;
 }
 
@@ -6494,9 +6497,7 @@ function renderSubTimeControl(attrPrefix, q, pos, slot, mpp){
   const resolvedVal = slot.subAt!=null ? slot.subAt : Math.round(mpp/2);
   return `<div style="display:flex; align-items:center; justify-content:space-between; margin-top:2px;">
     <span class="small" style="font-weight:600; color:var(--ink); white-space:nowrap;">@${resolvedVal}'</span>
-    <button type="button" data-open-subat-modal="${attrPrefix}|${q}|${pos}" data-subat-current="${resolvedVal}" data-subat-mpp="${mpp}" title="Update sub time" style="background:none; border:none; padding:7px; margin:-7px; cursor:pointer; color:var(--ink-soft); display:flex; align-items:center; flex-shrink:0;">
-      <svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M12 20h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-    </button>
+    <button type="button" data-open-subat-modal="${attrPrefix}|${q}|${pos}" data-subat-current="${resolvedVal}" data-subat-mpp="${mpp}" title="Update sub time" style="background:none; border:none; padding:7px; margin:-7px; cursor:pointer; color:var(--ink-soft); font:inherit; font-size:12px; font-weight:700; flex-shrink:0;"Edit</button>
     <button type="button" data-confirm-remove-sub="${attrPrefix}|${q}|${pos}" title="Remove this substitution" style="background:none; border:none; padding:7px; margin:-7px; cursor:pointer; color:var(--loss); display:flex; align-items:center; flex-shrink:0;">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
     </button>
@@ -7286,9 +7287,7 @@ function renderPlayerProfile(id){
         <div class="small" style="color:var(--ink-soft);">Primary position</div>
         <div style="font-weight:600; font-size:13.5px; color:var(--ink);">${p.primaryPosition ? esc(p.primaryPosition) : 'None set'}</div>
       </div>
-      <button type="button" data-open-player-edit="${p.id}" title="Edit player" style="position:absolute; top:0; right:0; background:var(--surface-2); border:none; border-radius:50%; width:34px; height:34px; display:flex; align-items:center; justify-content:center; color:var(--ink); cursor:pointer;">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 20h9" stroke="currentColor" stroke-width="1.8"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-      </button>
+      <button type="button" data-open-player-edit="${p.id}" title="Edit player" style="position:absolute; top:0; right:0; background:var(--surface-2); border:none; border-radius:999px; padding:8px 16px; font:inherit; font-size:13px; font-weight:700; color:var(--ink); cursor:pointer;"Edit</button>
     </div>
     <div class="season-chip-wrap">${seasonChipHtml('playerprofile', playerProfileSeasonFilter)}</div>
     <div class="stat-grid">
@@ -7400,9 +7399,7 @@ function renderCoachProfile(id){
     <div class="backbar" data-back>${BACK_ARROW}<span>Back</span></div>
     <h1>${esc(c.name||'Unnamed coach')}</h1>
     <div class="sub">${esc(c.role||'No role set')}${c.startDate?' · since '+shortDate(c.startDate):''}</div>
-    <button data-open-coach-edit="${c.id}" style="position:absolute; top:16px; right:16px; background:rgba(255,255,255,0.15); border:none; border-radius:50%; width:34px; height:34px; display:flex; align-items:center; justify-content:center; color:#fff; cursor:pointer;">
-      <svg viewBox="0 0 24 24" width="17" height="17" fill="none"><path d="M12 20h9" stroke="currentColor" stroke-width="1.8"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-    </button>
+    <button data-open-coach-edit="${c.id}" style="position:absolute; top:16px; right:16px; background:rgba(255,255,255,0.15); border:none; border-radius:999px; padding:8px 16px; font:inherit; font-size:13px; font-weight:700; color:#fff; cursor:pointer;"Edit</button>
   </div>
   <div class="content fs-area fs-map">
     <div style="display:flex; justify-content:center; margin-bottom:16px;">
@@ -7624,9 +7621,7 @@ function openCoachQualsModal(coachId){
         <div style="font-weight:700; font-family:'Oswald',sans-serif; font-size:17px; color:var(--ink);">${esc(c.name || 'Unnamed coach')}</div>
         <div class="small" style="color:var(--ink-soft);">${esc(c.role || 'No role set')}</div>
       </div>
-      <button type="button" data-modal-edit-coach="${c.id}" title="Edit coach" style="background:none; border:none; padding:7px; cursor:pointer; color:var(--ink-soft); display:flex; align-items:center; flex-shrink:0;">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none"><path d="M12 20h9" stroke="currentColor" stroke-width="1.8"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-      </button>
+      <button type="button" data-modal-edit-coach="${c.id}" title="Edit coach" style="background:none; border:none; padding:7px; cursor:pointer; color:var(--ink-soft); font:inherit; font-size:13px; font-weight:700; flex-shrink:0;"Edit</button>
     </div>
     ${renderCoachQualsSection(c, false)}
   `;
