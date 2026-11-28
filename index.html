@@ -15761,6 +15761,7 @@ function stopTimer(){ clearInterval(timerInterval); timerInterval = null; timerF
 
 // Left/right swipes between sibling views, alongside the edge-swipe-back above:
 //   - Home sub-tabs: Home / Fixtures / Results / Player stats
+//   - My Team: Players / Coaches
 //   - A player's profile: previous / next player, in the same order as the Players list
 // Swipe left = next, swipe right = previous (the content follows the finger).
 (function setupSwipeNav(){
@@ -15776,6 +15777,7 @@ function stopTimer(){ clearInterval(timerInterval); timerInterval = null; timerF
     if(document.getElementById('modal-root') || document.getElementById('picker-root')) return null; // a modal owns every gesture while it's open
     if(VIEW.screen === 'playerProfile') return 'player';
     if(!VIEW.screen && document.querySelector('[data-home-tab]')) return 'hometabs';
+    if(!VIEW.screen && (VIEW.tab==='players' || VIEW.tab==='coaches')) return 'myteam';
     return null;
   }
   // A swipe that starts on something that scrolls sideways (a wide table, the metric
@@ -15805,6 +15807,13 @@ function stopTimer(){ clearInterval(timerInterval); timerInterval = null; timerF
     const next = ids[i + step];
     if(i === -1 || next === undefined) return;
     document.querySelector('[data-home-tab="' + next + '"]').click();
+    animateSwipeIn(step);
+  }
+  function swipeMyTeam(step){
+    const order = ['players','coaches'];
+    const next = order[order.indexOf(VIEW.tab) + step];
+    if(!next) return;
+    go(next, null, {});
     animateSwipeIn(step);
   }
   function swipePlayer(step){
@@ -15845,7 +15854,7 @@ function stopTimer(){ clearInterval(timerInterval); timerInterval = null; timerF
     if(Math.abs(dx) < MIN_DISTANCE || Math.abs(dy) > Math.abs(dx) * DOMINANCE) return;
     if(swipeContext() !== ctx) return; // the screen changed mid-gesture
     const step = dx < 0 ? 1 : -1;
-    if(ctx === 'hometabs') swipeHomeTab(step); else swipePlayer(step);
+    if(ctx === 'hometabs') swipeHomeTab(step); else if(ctx === 'myteam') swipeMyTeam(step); else swipePlayer(step);
   }, {passive:true});
   document.addEventListener('touchcancel', ()=>{ tracking = false; }, {passive:true});
 })();
