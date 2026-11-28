@@ -197,6 +197,8 @@
   .dash-sec{ border:1px solid var(--line, rgba(0,0,0,.12)); border-radius:18px; padding:12px 12px 4px; margin-bottom:14px; background:rgba(255,255,255,.04); }
   .dash-sec .card{ margin-bottom:8px; }
   .tap-hint{ position:fixed; left:50%; bottom:calc(var(--tabbar-h, 76px) + 2px); transform:translateX(-50%); z-index:28; pointer-events:none; display:flex; flex-direction:column; align-items:center; color:var(--accent); font-family:'Inter',sans-serif; font-weight:700; font-size:14px; animation:tap-hint-bounce 1.4s ease-in-out infinite; }
+  .tap-hint{ transition:opacity .2s ease; }
+  .tap-hint.hint-hidden{ animation:none; opacity:0; visibility:hidden; transition:opacity .2s ease, visibility 0s linear .2s; }
   .tap-hint span{ background:var(--accent); color:var(--on-accent); padding:5px 12px; border-radius:999px; box-shadow:0 3px 10px rgba(0,0,0,.3); }
   .tap-hint svg{ margin-top:-3px; }
   @keyframes tap-hint-bounce{ 0%,100%{ transform:translateX(-50%) translateY(0); opacity:.95; } 50%{ transform:translateX(-50%) translateY(-9px); opacity:1; } }
@@ -2921,6 +2923,9 @@ function followBuildSnapshot(f, ended){
     hs: away ? a.them : a.us, as: away ? a.us : a.them,
     period: ended ? '' : periodBadgeLabel(f, ls.quarter||1), status: ended ? 'ft' : 'live',
     dt: (()=>{ try{ return new Date(f.dateTime).toISOString(); }catch(e){ return ''; } })(),
+    awards: (()=>{ const out = []; try{ (DATA.awardTypes||[]).filter(a=>a.active).forEach(a=>{ const r = f.awardRecords && f.awardRecords[a.id]; if(!r) return;
+        const pl = (a.linkedToPlayer && r.playerId) ? L(r.playerId) : '', ds = (a.hasDescription && r.description) ? String(r.description).slice(0,200) : '';
+        if(pl || ds) out.push({n:String(a.name||'').slice(0,40), p:pl, d:ds}); }); }catch(e){} return out; })(),
     brk: !ended && !ls.running && ls.endedQ!=null && ls.endedQ===ls.quarter,
     clock: {running: !!ls.running && !ended, secondsLeft}, events, accent,
     badge: (()=>{ const b = safeBadgeSrc(DATA.teamBadge); return (b && b.length < 40000) ? b : ''; })()
@@ -4798,6 +4803,8 @@ function setupTabBarScrollBehavior(){
     } else if(st < lastScrollTop - 4){
       tabbarEl.classList.remove('tabbar-hidden');
     }
+    const hint = document.querySelector('.tap-hint');       // the "Tap here" bubble goes with the ball
+    if(hint) hint.classList.toggle('hint-hidden', tabbarEl.classList.contains('tabbar-hidden'));
     lastScrollTop = st;
   }, {passive:true});
 }
@@ -6313,7 +6320,7 @@ function renderLive(id){
       </button>`}
       ${(isReview || f.status==='finished') ? '' : `
       <div style="text-align:center; margin-top:14px;">
-        <button type="button" class="go-live-btn" data-go-live-view><span class="dot"></span>Open live view</button>
+        <button type="button" class="go-live-btn" data-go-live-view><span class="dot"></span>Open live ${periodWord(f).toLowerCase()}</button>
       </div>`}
     </div>
 
@@ -10544,8 +10551,8 @@ function openStartMatchConfirm(fixtureId){
     <h3>Start the match</h3>
     <button class="icon-x" data-close-modal>&times;</button>
     <div class="small" style="color:var(--ink-soft); margin-top:-6px; margin-bottom:16px;">vs ${esc(f.opponent||'TBC')} · ${fmtDate(f.dateTime)}</div>
-    <button class="btn amber" data-start-match-prep="${fixtureId}" style="margin-bottom:0;">Match prep</button>
-    <div style="border-top:1px solid var(--line); margin:16px 0;"></div>
+    ${VIEW.screen==='matchSetup' ? '' : `<button class="btn amber" data-start-match-prep="${fixtureId}" style="margin-bottom:0;">Match prep</button>
+    <div style="border-top:1px solid var(--line); margin:16px 0;"></div>`}
     <button class="btn amber" data-match-starting-now="${fixtureId}" style="margin-bottom:10px;">⚽ Match is starting now</button>
     <button class="btn ghost" data-match-already-started="${fixtureId}" style="margin-bottom:10px;">Match already started</button>
     <button class="btn ghost" data-match-already-finished="${fixtureId}" style="margin-bottom:10px;">Match already finished</button>
@@ -13581,6 +13588,7 @@ function openDynamicAwardsModal(fixtureId, isEndOfMatch){
       });
       saveData();
       showSavedToast();
+      if(!isEndOfMatch && f.status==='finished') followPublish(f, true);      // awards added later reach the parents' page too
       if(isEndOfMatch){
         // The match only actually gets marked finished once awards are dealt with
         // one way or another (saved here, or skipped via "Fill in later") - that's
@@ -14062,7 +14070,7 @@ function attachHandlers(){
     const lf = DATA.fixtures.find(x=>x.id===b.dataset.goLiveToday);
     if(lf && liveLockOwnerIsOther(lf)){ liveLockedToast(lf); return; }
     try{ saveData(); }catch(e){}
-    openKickoffTimeConfirm(b.dataset.goLiveToday);   // "Go live?" - one confirm, then the clock starts and the live view opens
+    openStartMatchConfirm(b.dataset.goLiveToday);   // the usual questions: starting now / already started / already finished
   }));
   const gotoLive = document.querySelector('[data-goto-live]');
   if(gotoLive) gotoLive.addEventListener('click', ()=> go(VIEW.tab,'live',{id:gotoLive.dataset.gotoLive}));
@@ -14454,6 +14462,7 @@ function attachHandlers(){
         f.awardRecords[awardId] = rec;
         syncAwardLegacy(f, a, rec);
         saveData();
+        if(f.status==='finished' && !(reviewMode && reviewFixtureId===f.id)) followPublish(f, true);
         closeModal();
         render();
       });
@@ -14472,6 +14481,7 @@ function attachHandlers(){
       f.awardRecords[awardId] = rec;
       syncAwardLegacy(f, a, rec);
       saveData();
+      if(f.status==='finished' && !(reviewMode && reviewFixtureId===f.id)) followPublish(f, true);
     });
   });
   document.querySelectorAll('[data-log-event]').forEach(el=>{
