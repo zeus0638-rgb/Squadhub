@@ -3038,6 +3038,31 @@ function liveEventItem(ev, f){
   if(ev.type==='sub') return {topic:'sub_made', title:`Sub: ${nm(ev.in)} on for ${nm(ev.out)}`, body:q};
   return null;
 }
+const _pn = {};
+function notifyPeriodStarted(f, q){
+  try{
+    if(!supabaseClient || !currentUser || !f) return;
+    const teamId = activeCloudTeamId(); if(!teamId) return;
+    if(!(f.liveLock && f.liveLock.userId===currentUser.id)) return;
+    syncNotifItems(teamId, `fixture:${f.id}:ps${q}`, [{
+      dedupe_key:'ps-'+q, topic:'period_end', tag:'ps-'+f.id+'-'+q, title:`${periodBadgeLabel(f, q)} has started`, body:matchScoreLine(f),
+      send_at:new Date().toISOString(), url:'./', data:{fixtureId:f.id, exclude_user:currentUser.id, ov:matchOv(f,'period_end')}
+    }]);
+  }catch(e){}
+}
+// Watches the clock state: a quarter / half after the first running = started; one marked over = ended. Whatever button caused it.
+function periodNotifyWatch(f){
+  const ls = f.liveState || {};
+  let st = _pn[f.id];
+  if(!st){                                   // first look (e.g. app just opened mid-match): note what already happened, send nothing
+    st = _pn[f.id] = {start:{}, end:{}};
+    if(ls.running) st.start[ls.quarter] = true;
+    if(ls.endedQ!=null) st.end[ls.endedQ] = true;
+    return;
+  }
+  if(ls.quarter>=2 && ls.running && !st.start[ls.quarter]){ st.start[ls.quarter] = true; notifyPeriodStarted(f, ls.quarter); }
+  if(ls.endedQ!=null && !st.end[ls.endedQ]){ st.end[ls.endedQ] = true; notifyPeriodEnded(f, ls.endedQ); }
+}
 function liveEventNotifyTick(){
   if(!supabaseClient || !currentUser || !DATA || !DATA.fixtures) return;
   const teamId = activeCloudTeamId(); if(!teamId) return;
@@ -3050,10 +3075,7 @@ function liveEventNotifyTick(){
     const away = f.venue==='away', us = teamShort(), them = f.opponent||'TBC';
     items.push({...base, data:{...base.data, ov:matchOv(f,'match_kickoff')}, dedupe_key:'ko', topic:'match_kickoff', tag:'ko-'+f.id, title:'Kick-off!', body: away ? `${them} v ${us}` : `${us} v ${them}`});
   }
-  const ls = f.liveState || {}, pst = Date.parse(ls.actualStartTime||'');
-  if(ls.quarter>=2 && ls.running && pst && pst>since){         // a quarter / half after the first has just been started
-    items.push({...base, data:{...base.data, ov:matchOv(f,'period_end')}, dedupe_key:'ps-'+ls.quarter, topic:'period_end', tag:'ps-'+f.id+'-'+ls.quarter, title:`${periodBadgeLabel(f, ls.quarter)} has started`, body:matchScoreLine(f)});
-  }
+  periodNotifyWatch(f);          // quarter / half start and end alerts - each is its own one-off, so quick taps can't cancel one
   (f.events||[]).forEach(ev=>{
     const t = Date.parse(ev.loggedAt||''); if(!t || t<since) return;
     const x = liveEventItem(ev, f); if(!x) return;
