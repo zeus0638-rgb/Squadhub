@@ -2926,7 +2926,7 @@ function followBuildSnapshot(f, ended){
     awards: (()=>{ const out = []; try{ (DATA.awardTypes||[]).filter(a=>a.active).forEach(a=>{ const r = f.awardRecords && f.awardRecords[a.id]; if(!r) return;
         const pl = (a.linkedToPlayer && r.playerId) ? L(r.playerId) : '', ds = (a.hasDescription && r.description) ? String(r.description).slice(0,200) : '';
         if(pl || ds) out.push({n:String(a.name||'').slice(0,40), p:pl, d:ds}); }); }catch(e){} return out; })(),
-    brk: !ended && !ls.running && ls.endedQ!=null && ls.endedQ===ls.quarter,
+    brk: !ended && !ls.running && ((ls.endedQ!=null && ls.endedQ===ls.quarter) || (ls.askedQ===ls.quarter && secondsLeft<=0)),
     clock: {running: !!ls.running && !ended, secondsLeft}, events, accent,
     badge: (()=>{ const b = safeBadgeSrc(DATA.teamBadge); return (b && b.length < 40000) ? b : ''; })()
   };
@@ -2951,11 +2951,12 @@ function followPublishTick(){
   const f = DATA.fixtures.find(x=>x.status==='live' && x.liveLock && x.liveLock.userId===currentUser.id);
   if(!f) return;
   followCfg();
-  if(_follow.teamId!==teamId || !_follow.cfg || !_follow.cfg.enabled || _follow.pub) return;
+  if(_follow.teamId!==teamId || !_follow.cfg || !_follow.cfg.enabled) return;
+  if(_follow.pub && Date.now()-(_follow.pubAt||0) < 10000) return;      // one send at a time - but never stay stuck on a request that went nowhere
   const snap = followBuildSnapshot(f, false);
   const sig = JSON.stringify([f.id, snap.hs, snap.as, snap.period, snap.brk, snap.clock.running, snap.clock.running ? 0 : snap.clock.secondsLeft, snap.events.map(e=>e.txt+e.clk)]);
   if(sig===_follow.sig && Date.now()-_follow.at2 < 25000) return;      // changes go out at once; otherwise a refresh every ~25s keeps the clock honest
-  _follow.pub = true;
+  _follow.pub = true; _follow.pubAt = Date.now();
   supabaseClient.rpc('follow_publish', {p_team_id:teamId, p_fixture_id:f.id, p_snapshot:snap, p_ended:false}).then(({error})=>{
     _follow.pub = false; if(!error){ _follow.sig = sig; _follow.at2 = Date.now(); }
   }, ()=>{ _follow.pub = false; });
@@ -4205,18 +4206,33 @@ function _sfxClaps(ctx, t, dur, vol, count){
     n.connect(hp); hp.connect(g); g.connect(out); n.start(at); n.stop(at + 0.05);
   }
 }
-// GOAL FOR: a long, rising "YEAAAH" crowd roar with surges and applause.
-function _sfxGoalCheer(ctx, t){
-  _sfxVoices(ctx, t, 5.2, {n:14, f0lo:150, f0hi:290, startRatio:0.9, glide:1.12, vol:0.85, atk:0.35, hold:0.6, sustain:0.8,
-    swells:[[0.28,1.0],[0.45,0.95]], formants:[[800,5,1.0],[1250,6,0.8],[2700,8,0.35]], noiseLo:600, noiseHi:2400, noiseMix:0.55});
-  _sfxClaps(ctx, t + 1.2, 3.8, 0.35, 70);
+// A fan's whistle (the jeering kind): a thin high tone that slides down, with a wobble.
+function _sfxFanWhistle(ctx, t, dur, vol, f0){
+  const osc = ctx.createOscillator(), lfo = ctx.createOscillator(), lg = ctx.createGain(), g = ctx.createGain();
+  osc.type = 'sine'; osc.frequency.setValueAtTime(f0, t); osc.frequency.exponentialRampToValueAtTime(f0*0.72, t + dur);
+  lfo.frequency.value = 6 + Math.random()*3; lg.gain.value = f0*0.02; lfo.connect(lg); lg.connect(osc.frequency);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.12); g.gain.setValueAtTime(vol, t + dur*0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g); g.connect(_sfxDest(ctx)); osc.start(t); lfo.start(t); osc.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
 }
-// GOAL AGAINST: a crowd sinking into a long "ohhhh... nooo" groan, low murmur after it.
+// A short whoop: a quick rising shout.
+function _sfxWhoop(ctx, t, f0, vol){
+  _sfxTone(ctx, t, {f:f0, f2:f0*1.7, dur:0.28, type:'sawtooth', vol:vol, lp:1800, atk:0.04, rel:0.1});
+}
+// GOAL FOR - a football cheer: a stadium roar that builds and surges, shouts and whoops on top, then clapping.
+function _sfxGoalCheer(ctx, t){
+  _sfxCrowd(ctx, t, 5.6, 0.55);                                   // the roar underneath
+  _sfxVoices(ctx, t, 5.0, {n:22, f0lo:170, f0hi:330, startRatio:0.85, glide:1.2, vol:0.8, atk:0.3, hold:0.55, sustain:0.8,
+    swells:[[0.3,1.0],[0.5,0.95],[0.68,0.9]], formants:[[800,5,1.0],[1250,6,0.8],[2800,8,0.4]], noiseLo:700, noiseHi:3000, noiseMix:0.7});
+  [0.15, 0.55, 1.0, 1.55].forEach((d,k)=> _sfxWhoop(ctx, t + d, 420 + k*45 + Math.random()*40, 0.07));
+  _sfxClaps(ctx, t + 0.9, 4.2, 0.4, 120);
+}
+// GOAL AGAINST - football jeers: a long low "boooo" from the whole crowd, with fans' whistles and a murmur after.
 function _sfxGoalGroan(ctx, t){
-  _sfxVoices(ctx, t, 4.2, {n:12, f0lo:130, f0hi:230, startRatio:1.18, glide:0.7, vol:0.8, atk:0.25, hold:0.5, sustain:0.75,
-    formants:[[520,5,1.0],[900,6,0.7],[2400,8,0.2]], noiseLo:300, noiseHi:700, noiseMix:0.25});
-  _sfxVoices(ctx, t + 1.6, 3.0, {n:7, f0lo:110, f0hi:180, startRatio:1.0, glide:0.85, vol:0.3, atk:0.4, hold:0.4, sustain:0.6,
-    formants:[[450,4,1.0],[800,5,0.5]], noiseLo:250, noiseHi:500, noiseMix:0.35});
+  _sfxVoices(ctx, t, 4.8, {n:20, f0lo:95, f0hi:175, startRatio:1.06, glide:0.82, vol:0.9, atk:0.3, hold:0.5, sustain:0.85,
+    swells:[[0.35,1.0]], formants:[[300,6,1.0],[850,6,0.55],[2200,8,0.12]], noiseLo:250, noiseHi:600, noiseMix:0.3});
+  [0.5, 1.1, 1.6, 2.2, 2.7].forEach((d,k)=> _sfxFanWhistle(ctx, t + d, 1.0 + Math.random()*0.7, 0.045, 2300 + Math.random()*1300));
+  _sfxVoices(ctx, t + 2.4, 2.6, {n:8, f0lo:100, f0hi:160, startRatio:1.0, glide:0.9, vol:0.25, atk:0.4, hold:0.4, sustain:0.6,
+    formants:[[400,4,1.0],[800,5,0.4]], noiseLo:250, noiseHi:500, noiseMix:0.4});
 }
 function playGameSound(kind){
   try{
