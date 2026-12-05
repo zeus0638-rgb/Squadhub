@@ -2942,17 +2942,43 @@ async function followRemove(fixtureId){
   }catch(e){}
 }
 async function followPublish(f, ended){
+  // Returns true once the server has it. Full-time publishes are retried and remembered, so a dropped
+  // request (or a live update landing just after it) can't leave the parents' page stuck on "live".
   try{
-    const cfg = await followCfg(); if(!cfg || !cfg.enabled) return;
-    const teamId = activeCloudTeamId(); if(!teamId) return;
-    await supabaseClient.rpc('follow_publish', {p_team_id:teamId, p_fixture_id:f.id, p_snapshot:followBuildSnapshot(f, ended), p_ended:!!ended});
-  }catch(e){}
+    const cfg = await followCfg(); if(!cfg || !cfg.enabled) return true;
+    const teamId = activeCloudTeamId(); if(!teamId) return false;
+    const { error } = await supabaseClient.rpc('follow_publish', {p_team_id:teamId, p_fixture_id:f.id, p_snapshot:followBuildSnapshot(f, ended), p_ended:!!ended});
+    if(error) throw error;
+    if(ended){ _follow.endedSent = _follow.endedSent || {}; _follow.endedSent[f.id] = f.finalScore ? JSON.stringify(f.finalScore) : '1'; }
+    return true;
+  }catch(e){ return false; }
+}
+function followEndedRetry(f, tries){
+  tries = tries || 0;
+  setTimeout(async ()=>{
+    // wait for any in-flight live update to land first, so it cannot overwrite the full-time one
+    if(_follow.pub && Date.now()-(_follow.pubAt||0) < 10000 && tries < 6) return followEndedRetry(f, tries+1);
+    const ok = await followPublish(f, true);
+    if(!ok && tries < 8) followEndedRetry(f, tries+1);
+  }, tries===0 ? 4000 : 6000);
 }
 function followPublishTick(){
   if(!supabaseClient || !currentUser || !DATA || !DATA.fixtures) return;
   const teamId = activeCloudTeamId(); if(!teamId) return;
   const f = DATA.fixtures.find(x=>x.status==='live' && x.liveLock && x.liveLock.userId===currentUser.id);
-  if(!f) return;
+  if(!f){
+    // Catch-up: any match finished in the last day that the parents' page hasn't been told is over.
+    try{
+      if(_follow.pub && Date.now()-(_follow.pubAt||0) < 10000) return;
+      const cut = Date.now() - 24*3600*1000;
+      const fin = DATA.fixtures.find(x=>x.status==='finished' && !(_follow.endedSent && _follow.endedSent[x.id]) && (new Date(x.dateTime).getTime() > cut) && !(reviewMode && reviewFixtureId===x.id));
+      if(fin && followCfg() !== undefined && _follow.cfg && _follow.cfg.enabled && _follow.teamId===teamId){
+        _follow.pub = true; _follow.pubAt = Date.now();
+        followPublish(fin, true).then(()=>{ _follow.pub = false; }, ()=>{ _follow.pub = false; });
+      } else followCfg();
+    }catch(e){}
+    return;
+  }
   followCfg();
   if(_follow.teamId!==teamId || !_follow.cfg || !_follow.cfg.enabled) return;
   if(_follow.pub && Date.now()-(_follow.pubAt||0) < 10000) return;      // one send at a time - but never stay stuck on a request that went nowhere
@@ -10874,8 +10900,9 @@ function commitMatchFinished(fixtureId){
   const wasAlreadyFinished = f.status==='finished';      // finishing a review of an old match shouldn't alert anyone
   playGameSound('fulltime');   // three whistles
   if(!wasAlreadyFinished) notifyMatchEnded(f);
-  followPublish(f, true);
   f.status = 'finished';
+  followPublish(f, true);
+  followEndedRetry(f);
   delete f.liveLock;
   setLiveRunning(f, false);
   stopTimer();
